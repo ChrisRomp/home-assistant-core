@@ -369,6 +369,7 @@ async def test_migration_and_updating_configuration(
     expected_new_core_data["data"]["language"] = "en"
     # 1.1 -> 1.4 defaults for zone radius
     expected_new_core_data["data"]["radius"] = 100
+    expected_new_core_data["data"]["prefer_internal_url"] = False
     # Bumped minor version
     expected_new_core_data["minor_version"] = 4
     assert hass_storage["core.config"] == expected_new_core_data
@@ -377,6 +378,63 @@ async def test_migration_and_updating_configuration(
     assert hass.config.country is None
     assert hass.config.language == "en"
     assert hass.config.radius == 100
+    assert hass.config.prefer_internal_url is False
+
+
+@pytest.mark.parametrize(
+    ("extra_data", "expected"),
+    [
+        pytest.param({"prefer_internal_url": True}, True, id="enabled"),
+        pytest.param({"prefer_internal_url": False}, False, id="disabled"),
+        pytest.param({}, False, id="missing"),
+    ],
+)
+async def test_loading_prefer_internal_url_from_storage(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    extra_data: dict[str, bool],
+    expected: bool,
+) -> None:
+    """Test loading prefer_internal_url from core.config storage."""
+    hass_storage["core.config"] = {
+        "data": {
+            "elevation": 10,
+            "latitude": 55,
+            "location_name": "Home",
+            "longitude": 13,
+            "time_zone": "Europe/Copenhagen",
+            "unit_system_v2": "metric",
+            "external_url": "https://www.example.com",
+            "internal_url": "https://internal.example.local",
+            "currency": "EUR",
+            "country": "SE",
+            "language": "sv",
+            "radius": 150,
+            **extra_data,
+        },
+        "key": "core.config",
+        "version": 1,
+        "minor_version": 4,
+    }
+    await async_process_ha_core_config(hass, {})
+
+    assert hass.config.prefer_internal_url is expected
+    assert hass.config.as_dict()["prefer_internal_url"] is expected
+
+
+async def test_async_update_prefer_internal_url_persists(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """Test updating prefer_internal_url persists to core.config storage."""
+    assert hass.config.prefer_internal_url is False
+
+    await hass.config.async_update(prefer_internal_url=True)
+    assert hass.config.prefer_internal_url is True
+    assert hass_storage["core.config"]["data"]["prefer_internal_url"] is True
+
+    await hass.config.async_update(prefer_internal_url=False)
+    assert hass.config.prefer_internal_url is False
+    assert hass_storage["core.config"]["data"]["prefer_internal_url"] is False
 
 
 async def test_override_stored_configuration(
@@ -865,6 +923,7 @@ async def test_config_defaults() -> None:
     assert config.time_zone == "UTC"
     assert config.internal_url is None
     assert config.external_url is None
+    assert config.prefer_internal_url is False
     assert config.config_source is ConfigSource.DEFAULT
     assert config.skip_pip is False
     assert config.skip_pip_packages == []
@@ -941,6 +1000,7 @@ async def test_config_as_dict() -> None:
         "state": "RUNNING",
         "external_url": None,
         "internal_url": None,
+        "prefer_internal_url": False,
         "currency": "EUR",
         "country": None,
         "language": "en",
